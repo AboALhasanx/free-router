@@ -37,24 +37,38 @@ The dashboard is available at `http://127.0.0.1:8765/`.
 
 ### providers.yml
 
-Define providers, model groups, and input caps:
+Define model groups, providers, and input caps. Routes use the `provider/model` format:
 
 ```yaml
 groups:
   free-fast:
     - bai/model-name
-  free-coder:
-    - inferx/code-model
 
 providers:
   bai:
     baseUrl: https://api.example.com/v1
-    apiKey: sk-...
+    apiKeyEnv: FREE_ROUTER_PROVIDER_BAI_API_KEY
     cooldown_minutes: 10
 
 route_overrides:
   bai/model-name: { max_input_tokens: 32000 }
 ```
+
+#### Provider API keys
+
+`providers.yml` stores only the name of an environment variable, never the API key itself.
+Set the variable in the process environment before starting the router. On PowerShell:
+
+```powershell
+$env:FREE_ROUTER_PROVIDER_BAI_API_KEY = "<key from the provider dashboard>"
+python router.py
+```
+
+The checked-in provider configuration uses these variable names:
+`FREE_ROUTER_PROVIDER_VYCEAI_API_KEY`, `FREE_ROUTER_PROVIDER_INFERX_API_KEY`,
+`FREE_ROUTER_PROVIDER_BAI_API_KEY`, and `FREE_ROUTER_PROVIDER_OPENCODE_ZEN_API_KEY`.
+Do not put real key values in `providers.yml`, source control, or screenshots. If a configured
+variable is missing, the provider test fails locally without making an upstream request.
 
 ## Universal Endpoint (OpenAI + Anthropic)
 

@@ -7,6 +7,9 @@ port.txt
 bind.txt
 *.tmp
 .pytest_cache/
+.env
+.env.*
+!.env.example
 
 # local scratch / experiments (not part of the service)
 ultra-router.py

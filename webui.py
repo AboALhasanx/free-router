@@ -3,11 +3,11 @@
 # group edit, config hot-reload, log tail. Lives on the same port (8765) at "/".
 # To avoid a circular import with router.py, the router module is imported lazily
 # inside each handler (router is fully loaded by the time these run).
-from fastapi import APIRouter, Request, Form
+from fastapi import APIRouter, Request, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pathlib import Path
-import yaml, json, time
+import re, yaml, json, time
 
 WEB = Path(__file__).resolve().parent
 TEMPLATES = Jinja2Templates(directory=str(WEB / "web" / "templates"))
@@ -18,13 +18,26 @@ def R():
     return _r
 
 def write_providers(p):
-    """Dump providers dict back to providers.yml, preserving order/comments-ish."""
+    """Write provider config without persisting legacy plaintext API keys."""
+    for provider in p.get("providers", {}).values():
+        if isinstance(provider, dict):
+            provider.pop("apiKey", None)
     (R().PROVIDERS_YML).write_text(yaml.safe_dump(p, sort_keys=False, default_flow_style=False))
 
 def read_providers():
     import router as _r
     with open(_r.PROVIDERS_YML) as f:
-        return yaml.safe_load(f) or {}
+        p = yaml.safe_load(f) or {}
+    for provider in p.get("providers", {}).values():
+        if isinstance(provider, dict):
+            provider.pop("apiKey", None)
+    return p
+
+def validate_api_key_env(value):
+    name = value.strip()
+    if name and not re.fullmatch(r"FREE_ROUTER_PROVIDER_[A-Z0-9_]+_API_KEY", name):
+        raise HTTPException(status_code=422, detail="API key environment variable name is invalid")
+    return name
 
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
@@ -66,10 +79,10 @@ def providers_page(request: Request):
 
 @router.post("/providers/add")
 def providers_add(name: str = Form(...), baseUrl: str = Form(...),
-                  apiKey: str = Form(...), cooldown_minutes: int = Form(10)):
+                  apiKeyEnv: str = Form(""), cooldown_minutes: int = Form(10)):
     p = read_providers()
     p.setdefault("providers", {})[name] = {
-        "baseUrl": baseUrl.rstrip("/"), "apiKey": apiKey,
+        "baseUrl": baseUrl.rstrip("/"), "apiKeyEnv": validate_api_key_env(apiKeyEnv),
         "cooldown_minutes": int(cooldown_minutes)}
     write_providers(p)
     R().reload_from_disk()
@@ -77,11 +90,11 @@ def providers_add(name: str = Form(...), baseUrl: str = Form(...),
 
 @router.post("/providers/edit/{name}")
 def providers_edit(name: str, baseUrl: str = Form(...),
-                   apiKey: str = Form(...), cooldown_minutes: int = Form(10)):
+                   apiKeyEnv: str = Form(""), cooldown_minutes: int = Form(10)):
     p = read_providers()
     if name in p.get("providers", {}):
         p["providers"][name] = {
-            "baseUrl": baseUrl.rstrip("/"), "apiKey": apiKey,
+            "baseUrl": baseUrl.rstrip("/"), "apiKeyEnv": validate_api_key_env(apiKeyEnv),
             "cooldown_minutes": int(cooldown_minutes)}
         write_providers(p)
         R().reload_from_disk()

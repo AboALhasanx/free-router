@@ -3,7 +3,7 @@
 # provider/model ids; they only see the group names under "groups".
 #
 # To add a new free provider from a tweet you paste:
-#   1. add a `providers:` entry (baseUrl + apiKey)
+#   1. add a `providers:` entry (baseUrl + apiKeyEnv)
 #   2. add its model ids as routes under the right group(s)
 #   3. run:  curl -X POST http://127.0.0.1:8765/v1/_test_all
 #   4. check: curl http://127.0.0.1:8765/v1/_status
@@ -38,19 +38,19 @@ groups:
 providers:
   vyceai:
     baseUrl: https://vyceai.com/v1
-    apiKey: sk-cbc42b31d46e25d4fb8283243420a904818cbdc5a69d669b
+    apiKeyEnv: FREE_ROUTER_PROVIDER_VYCEAI_API_KEY
     cooldown_minutes: 1
   inferx:
     baseUrl: https://model.inferx.net/endpoints/v1
-    apiKey: ix_dcfba75ce34f426fefb7350bad7c432259c290720deb570a5dac21bee2a0f03a
+    apiKeyEnv: FREE_ROUTER_PROVIDER_INFERX_API_KEY
     cooldown_minutes: 1
   bai:
     baseUrl: https://api.b.ai/v1
-    apiKey: sk-2k2juiulmtadis221p6uxfgj3xpl3t85
+    apiKeyEnv: FREE_ROUTER_PROVIDER_BAI_API_KEY
     cooldown_minutes: 1
   opencode-zen:
     baseUrl: https://opencode.ai/zen/v1
-    apiKey: sk-hfpLwcOcYA8W6KyGc8EjMRdwObQYhiFeTnIELhFYnUrdwkxxDqhkai8PTHx4cmUR
+    apiKeyEnv: FREE_ROUTER_PROVIDER_OPENCODE_ZEN_API_KEY
     cooldown_minutes: 10
   # gmicloud deferred — base URL not yet confirmed on this host.
   # Stays available directly via OpenCode's gmicloud provider and omp's gmi-cloud.

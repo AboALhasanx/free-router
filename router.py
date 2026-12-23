@@ -7,7 +7,7 @@
 #   POST /v1/_test/{route}     -> one-shot test of a single route
 #   POST /v1/_test_all         -> run the full daily sweep on demand
 # Deps: fastapi, uvicorn, httpx, pyyaml, apscheduler (all already on box)
-import json, os, time, yaml, threading, socket, secrets, collections
+import json, os, time, yaml, threading, socket, secrets, collections, re
 from pathlib import Path
 from datetime import datetime
 from fastapi import FastAPI, Request, HTTPException, Response
@@ -158,13 +158,21 @@ actual_bind = None
 def now():
     return int(time.time())
 
+def _configured_providers(config):
+    """Discard legacy inline credentials when loading provider configuration."""
+    configured = config.get("providers", {}) or {}
+    for provider in configured.values():
+        if isinstance(provider, dict):
+            provider.pop("apiKey", None)
+    return configured
+
 def load_config():
     global cfg, providers, groups, disabled_routes
     with open(CONFIG_YML) as f:
         cfg = yaml.safe_load(f)
     with open(PROVIDERS_YML) as f:
         p = yaml.safe_load(f)
-    providers = p.get("providers", {})
+    providers = _configured_providers(p)
     groups = p.get("groups", {})
     disabled_routes = set(p.get("disabled_routes", []) or [])
     # route_overrides keyed by "provider/model"
@@ -196,7 +204,7 @@ def reload_from_disk():
     with reload_lock:
         with open(PROVIDERS_YML) as f:
             p = yaml.safe_load(f)
-        providers = p.get("providers", {})
+        providers = _configured_providers(p)
         groups = p.get("groups", {})
         disabled_routes = set(p.get("disabled_routes", []) or [])
         overrides = p.get("route_overrides", {})
@@ -235,6 +243,19 @@ def provider_of(route):
 
 def route_model(route):
     return route.split("/", 1)[1] if "/" in route else route
+
+def provider_headers(provider):
+    """Build upstream headers from an environment variable, never YAML key text."""
+    env_name = provider.get("apiKeyEnv", "")
+    if env_name and not re.fullmatch(r"FREE_ROUTER_PROVIDER_[A-Z0-9_]+_API_KEY", env_name):
+        return None
+    key = os.environ.get(env_name, "") if env_name else ""
+    if env_name and not key:
+        return None
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    return headers
 
 def cooldown_for(route):
     prov = provider_of(route)
@@ -312,11 +333,12 @@ async def test_route(route, timeout: float = 20, force: bool = False):
     model = route_model(route)
     p = providers.get(prov, {})
     base = p.get("baseUrl", "").rstrip("/")
-    key = p.get("apiKey", "")
     if not base:
         return False, "no baseUrl for provider"
+    headers = provider_headers(p)
+    if headers is None:
+        return False, f"missing API key environment variable: {p.get('apiKeyEnv', '')}"
     url = f"{base}/chat/completions"
-    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": "Reply with exactly: OK"}],
@@ -470,10 +492,16 @@ async def anthropic_messages(req: Request):
                 break
             continue
         prov = provider_of(route); mdl = route_model(route)
-        p = providers[prov]; base = p["baseUrl"].rstrip("/"); key = p["apiKey"]
+        p = providers[prov]; base = p["baseUrl"].rstrip("/")
+        headers = provider_headers(p)
+        if headers is None:
+            mark_fail(route, f"missing API key environment variable: {p.get('apiKeyEnv', '')}")
+            route = pick_route(model)
+            if route in tried:
+                break
+            continue
         url = f"{base}/chat/completions"
         fwd = dict(openai_body); fwd["model"] = mdl
-        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         is_stream = openai_body.get("stream", False)
         try:
             c = httpx.AsyncClient(timeout=120, trust_env=False)
@@ -543,10 +571,16 @@ async def chat_completions(req: Request):
         # proxy errors or retryable upstream statuses. pick_route already
         # skips cooldown/manual/disabled routes.
         prov = provider_of(route); mdl = route_model(route)
-        p = providers[prov]; base = p["baseUrl"].rstrip("/"); key = p["apiKey"]
+        p = providers[prov]; base = p["baseUrl"].rstrip("/")
+        headers = provider_headers(p)
+        if headers is None:
+            mark_fail(route, f"missing API key environment variable: {p.get('apiKeyEnv', '')}")
+            route = pick_route(model)
+            if route in tried:
+                break
+            continue
         url = f"{base}/chat/completions"
         fwd = dict(body); fwd["model"] = mdl
-        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         is_stream = body.get("stream", False)
         try:
             c = httpx.AsyncClient(timeout=120, trust_env=False)

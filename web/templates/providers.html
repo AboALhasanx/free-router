@@ -11,8 +11,8 @@
       <div><label>Base URL (OpenAI-compatible)</label>
         <input name="baseUrl" required placeholder="https://api.example.com/v1"></div>
     </div>
-    <label>API key</label>
-    <input name="apiKey" placeholder="sk-...">
+    <label>API key environment variable (optional)</label>
+    <input name="apiKeyEnv" placeholder="FREE_ROUTER_PROVIDER_BAI_API_KEY">
     <label>Cooldown minutes (after a fail)</label>
     <input name="cooldown_minutes" type="number" value="10">
     <div class="row" style="margin-top:12px;">
@@ -24,14 +24,14 @@
 
 <div class="card">
   <h2>Providers</h2>
-  <table>
-    <thead><tr><th>Name</th><th>Base URL</th><th>Key (last 4)</th><th>Cooldown</th><th>Actions</th></tr></thead>
+  <table class="provider-table">
+    <thead><tr><th>Name</th><th>Base URL</th><th>Key environment variable</th><th>Cooldown</th><th>Actions</th></tr></thead>
     <tbody>
     {% for name, p in providers.items() %}
       <tr>
         <td class="route">{{ name }}</td>
         <td class="muted">{{ p.baseUrl }}</td>
-        <td class="muted">{{ (p.apiKey[-4:] if p.apiKey else '—') }}</td>
+        <td class="muted">{{ p.apiKeyEnv or '—' }}</td>
         <td class="muted">{{ p.cooldown_minutes }}m</td>
         <td class="row">
           <form class="inline" action="/providers/delete/{{ name }}" method="post"

@@ -165,6 +165,51 @@ def test_route_model():
     assert r.route_model("inferx/Qwen3-Coder") == "Qwen3-Coder"
     assert r.route_model("solo") == "solo"
 
+def test_provider_headers_reads_key_from_environment_only(monkeypatch):
+    env_name = "FREE_ROUTER_PROVIDER_TEST_API_KEY"
+    monkeypatch.setenv(env_name, "test-only-key")
+    headers = r.provider_headers({"apiKeyEnv": env_name, "apiKey": "legacy-test-value"})
+    assert headers == {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer test-only-key",
+    }
+
+def test_provider_headers_reports_missing_configured_environment_key(monkeypatch):
+    env_name = "FREE_ROUTER_PROVIDER_MISSING_API_KEY"
+    monkeypatch.delenv(env_name, raising=False)
+    assert r.provider_headers({"apiKeyEnv": env_name}) is None
+
+def test_provider_headers_rejects_unscoped_environment_names(monkeypatch):
+    monkeypatch.setenv("PATH", "test-only-value")
+    assert r.provider_headers({"apiKeyEnv": "PATH"}) is None
+
+def test_provider_headers_allows_provider_without_auth():
+    assert r.provider_headers({}) == {"Content-Type": "application/json"}
+
+def test_configured_providers_discards_legacy_inline_key():
+    configured = r._configured_providers({
+        "providers": {
+            "test": {
+                "baseUrl": "https://example.invalid/v1",
+                "apiKey": "legacy-test-value",
+                "apiKeyEnv": "FREE_ROUTER_PROVIDER_TEST_API_KEY",
+            }
+        }
+    })
+    assert "apiKey" not in configured["test"]
+    assert configured["test"]["apiKeyEnv"] == "FREE_ROUTER_PROVIDER_TEST_API_KEY"
+
+@pytest.mark.asyncio
+async def test_test_route_does_not_call_upstream_without_environment_key(monkeypatch):
+    env_name = "FREE_ROUTER_PROVIDER_TEST_MISSING_API_KEY"
+    monkeypatch.delenv(env_name, raising=False)
+    r.providers = {"test": {"baseUrl": "https://example.invalid/v1", "apiKeyEnv": env_name}}
+
+    ok, detail = await r.test_route("test/model", force=True)
+
+    assert ok is False
+    assert detail == f"missing API key environment variable: {env_name}"
+
 
 def test_cooldown_for():
     r.providers = {"myprov": {"cooldown_minutes": 15}}
